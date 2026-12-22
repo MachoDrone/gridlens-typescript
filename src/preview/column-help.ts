@@ -20,7 +20,7 @@ export const COLUMN_HELP = {
   dl: "Saved download speed in Mbps; this page does not run a new speed test.",
   ul: "Saved upload speed in Mbps; this page does not run a new speed test.",
   ping: "Saved network latency in milliseconds, with the original measurement time unavailable.",
-  rewards: "Exact NOS available to claim for host uptime; this source is not connected yet.",
+  rewards: "Claimable uptime rewards in NOS. Gray values show the last successful read with its UTC month and day.",
   nos: "NOS in the host’s standard token account, excluding other token accounts, staked NOS and rewards.",
   market: "The reported Nosana market for this host, shown as a full label or its first two characters.",
   gpuID: "Select a GPU ID for its reading and history. Row warnings mark reading problems; PC warnings above group unassigned events.",

@@ -84,6 +84,62 @@ test("rewards identity mismatch never dispatches the signer; future-clock denial
   assert.equal(outcome.status, "authentication-failed"); assert.equal(outcome.observedAtMs, base); assert.equal(outcome.retryAfterSeconds, 3600);
 });
 
+const nativeNode: PcAssociation = { ...association, binding: { pcId, runtime: "nosana-host", wrapperId: null, nodeContainerId: nodeId } };
+const nativeRuntime = "/var/lib/nosana/runtime/current/bin/podman --remote --url unix:///run/nosana/podman/podman.sock";
+const nativeInspection = `${nodeId}\ttrue\tdocker.io/nosana/nosana-node:fixture`;
+
+test("Host Agent rewards check the exact running node and public identity before reading its balance", async () => {
+  const commands: string[] = [];
+  const expected = { schema: 1, address: host, observedAtMs: base, status: "ok", amount: "12.000345" };
+  const row = await readRewards(async command => {
+    commands.push(command);
+    if (commands.length === 1) {
+      assert(command.startsWith(`${nativeRuntime} inspect --format `));
+      assert(command.endsWith(` ${nodeId}`));
+      return { code: 0, stdout: nativeInspection };
+    }
+    assert(command.startsWith(`${nativeRuntime} exec `));
+    assert(command.includes(` ${nodeId} /usr/bin/env -i `));
+    if (commands.length === 2) {
+      assert(command.includes("127.0.0.1") && command.includes("5001"));
+      assert(!command.includes("gridlens-approved-rewards"));
+      return { code: 0, stdout: host };
+    }
+    assert(command.includes("gridlens-approved-rewards") && command.endsWith(` ${host}`));
+    return { code: 0, stdout: JSON.stringify(expected) };
+  }, nativeNode, () => base);
+  assert.equal(commands.length, 3);
+  assert.deepEqual(row, expected);
+});
+
+test("Host Agent rewards never dispatch the signer after failed inspection, wrong identity or invalid binding", async () => {
+  for (const [code, stdout] of [
+    [1, nativeInspection],
+    [0, nativeInspection.replace(nodeId, "c".repeat(64))],
+    [0, nativeInspection.replace("true", "false")],
+    [0, nativeInspection.replace("nosana/nosana-node", "other/nosana-node")],
+  ] as const) {
+    const commands: string[] = [];
+    const result = await readRewards(async command => { commands.push(command); return { code, stdout }; }, nativeNode, () => base);
+    assert.equal(result.status, "unavailable");
+    assert.equal(commands.length, 1);
+    assert(commands[0]!.startsWith(`${nativeRuntime} inspect `));
+  }
+  const commands: string[] = [];
+  const mismatch: SshRun = async command => {
+    commands.push(command);
+    return { code: 0, stdout: commands.length === 1 ? nativeInspection : "11111111111111111111111111111113" };
+  };
+  assert.equal((await readRewards(mismatch, nativeNode, () => base)).status, "identity-mismatch");
+  assert.equal(commands.length, 2);
+  assert(!commands.some(command => command.includes("gridlens-approved-rewards")));
+  for (const invalid of [{ wrapperId: "d".repeat(64) }, { nodeContainerId: nodeId.slice(0, 12) }]) {
+    const binding = { ...nativeNode.binding, ...invalid };
+    await assert.rejects(readRewards(mismatch, { ...nativeNode, binding }, () => base), /invalid.*binding/i);
+  }
+  assert.equal(commands.length, 2);
+});
+
 test("Android recorder reuse requires source, labels, image, resource limits and exact GPU/node bindings", () => {
   const source = `BOUND_ADDRESS = '${host}'\nBOUND_NODE_ID = '${nodeId}'\nBOUND_UUIDS = ['${gpu}']\nfixture external source`;
   const hash = (text: string) => createHash("sha256").update(text).digest("hex");

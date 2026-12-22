@@ -155,7 +155,7 @@ test("automatic sudo uses fixed commands and stdin, and absent optional native P
     const run: SshRun = async (command, options) => {
       calls.push({ command, ...(options?.input === undefined ? {} : { input: options.input }) });
       if (command === "/bin/hostname") return { code: 0, stdout: "fixture-pc\n" };
-      if (command === "/usr/bin/test -x /usr/bin/podman") return { code: 1, stdout: "" };
+      if (command === "/usr/bin/test -x /usr/bin/podman" || command === "/usr/bin/test -S /run/nosana/podman/podman.sock") return { code: 1, stdout: "" };
       const prefix = mode === "direct" ? "" : mode === "passwordless" ? "/usr/bin/sudo -n -- " : "/usr/bin/sudo -S -p '' -- ";
       if (command.startsWith("/usr/bin/docker ps ") && mode !== "direct") return { code: 1, stdout: "" };
       if (command.startsWith("/usr/bin/sudo -n -- ") && mode === "password") return { code: 1, stdout: "" };
@@ -185,4 +185,58 @@ test("a missing Docker executable is reported without sudo or password retries",
   }, Date.now, { autoSudo: true });
   assert.ok(commands.every(command => !command.includes("sudo")));
   assert.deepEqual(result.exclusions, ["fixture-pc: Docker command is not available on this computer."]);
+});
+
+test("Host Agent discovery uses the managed socket without system Podman and restricts privileged reads to verified inventory", async () => {
+  const socket = "/usr/bin/test -S /run/nosana/podman/podman.sock";
+  const agent = "/var/lib/nosana/runtime/current/bin/podman --remote --url unix:///run/nosana/podman/podman.sock";
+  const list = " ps --no-trunc --format '{{.ID}}\t{{.Image}}\t{{.Names}}'";
+  const sudo = "/usr/bin/sudo -S -p '' -- ", password = "generated-agent-admin-password";
+  const node = "e".repeat(64), pc = pcs[0]!, gpu = "GPU-12345678-1234-1234-1234-123456789abc";
+  for (const mode of ["absent", "direct", "password", "denied", "wrong-image", "ambiguous", "duplicate"] as const) {
+    const commands: string[] = [];
+    const run: SshRun = async (command, options) => {
+      assert.ok(!command.includes(password));
+      assert.equal(options?.input, command.startsWith(sudo) ? password + "\n" : undefined);
+      commands.push(command);
+      if (command === "/bin/hostname") return { code: 0, stdout: "fixture-agent\n" };
+      if (command === "/usr/bin/docker" + list) return { code: 0, stdout: "" };
+      if (command === "/usr/bin/test -x /usr/bin/podman") return { code: 1, stdout: "" };
+      if (command === socket) return { code: mode === "absent" ? 1 : 0, stdout: "" };
+      if (mode === "password" || mode === "denied") {
+        if (command === agent + list || command === "/usr/bin/sudo -n -- " + agent + list)
+          return { code: 1, stdout: "", stderrPresent: true };
+        if (mode === "denied" && command === sudo + agent + list) return { code: 1, stdout: "", stderrPresent: true };
+      }
+      const cli = (mode === "password" ? sudo : "") + agent;
+      if (command === cli + list) {
+        const image = mode === "wrong-image" ? "example.invalid/nosana/nosana-node:fixture" : "docker.io/nosana/nosana-node:fixture";
+        const second = mode === "duplicate" ? `${"f".repeat(64)}\t${image}\tsecond-node\n` : "";
+        return { code: 0, stdout: `${node}\t${image}\tfixture-node\n` + second };
+      }
+      const target = mode === "duplicate" && command.includes("f".repeat(64)) ? "f".repeat(64) : node;
+      if (command.startsWith(`${cli} exec ${target} /usr/bin/env -i /usr/local/bin/node -e `))
+        return { code: 0, stdout: mode === "ambiguous" ? `${hosts[0]}\n${hosts[1]}\n` : hosts[0]! + "\n" };
+      if (command === `${cli} exec ${target} /usr/bin/nvidia-smi --query-gpu=uuid --format=csv,noheader`)
+        return { code: 0, stdout: gpu + "\n" };
+      throw new Error("Unexpected Host Agent inventory command");
+    };
+    const { credential, ...result } = await inspectConnectedComputer(pc, { username: "fixture", password }, run, Date.now, { autoSudo: true });
+    assert.deepEqual(commands.slice(0, 4), ["/bin/hostname", "/usr/bin/docker" + list, "/usr/bin/test -x /usr/bin/podman", socket]);
+    assert.ok(!JSON.stringify(result).includes(password));
+    assert.equal(credential?.sudoPassword, mode === "password" ? password : undefined);
+    const privileged = mode === "password" || mode === "denied";
+    const probes = privileged ? [agent + list, "/usr/bin/sudo -n -- " + agent + list, sudo + agent + list] : mode === "absent" ? [] : [agent + list];
+    assert.deepEqual(commands.slice(4, 4 + probes.length), probes);
+    const verified = mode === "password" || mode === "direct";
+    assert.equal(commands.length, 4 + probes.length + (verified ? 2 : mode === "duplicate" ? 4 : mode === "ambiguous" ? 1 : 0));
+    assert.equal(result.exclusions.length, mode === "denied" || mode === "ambiguous" || mode === "duplicate" ? 1 : 0);
+    assert.equal(result.associations.length, verified ? 1 : 0);
+    if (verified) {
+      const association = result.associations[0]!;
+      assert.equal(association.address, hosts[0]);
+      assert.deepEqual(association.binding, { pcId: pc.id, runtime: "nosana-host", wrapperId: null, nodeContainerId: node });
+      assert.deepEqual(association.gpuUuids, [gpu]);
+    }
+  }
 });

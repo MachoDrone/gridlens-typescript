@@ -129,9 +129,14 @@ function addressReader(): void {
       || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(value)) process.exit(1); process.stdout.write(value + "\n"); clearTimeout(timer); } catch { process.exit(1); } });
   }); req.on("error", () => process.exit(1));
 }
+// The Host Agent manages a separate rootful service, even on PCs with
+// system Podman. Never take its socket, executable or arguments from input.
+const agentSocket = "/run/nosana/podman/podman.sock";
+const agentPodman = `/var/lib/nosana/runtime/current/bin/podman --remote --url unix://${agentSocket}`;
 export function nodeRuntime(binding: PcAssociation["binding"]): string {
-  if (!["docker", "podman"].includes(binding.runtime) || binding.wrapperId !== null && binding.runtime !== "podman"
+  if (!["docker", "podman", "nosana-host"].includes(binding.runtime) || binding.wrapperId !== null && binding.runtime !== "podman"
     || !/^[a-f0-9]{64}$/.test(binding.nodeContainerId) || binding.wrapperId !== null && !/^[a-f0-9]{64}$/.test(binding.wrapperId)) throw new Error("Invalid exact node binding.");
+  if (binding.runtime === "nosana-host") return agentPodman;
   return binding.wrapperId ? `/usr/bin/docker exec ${binding.wrapperId} /usr/bin/podman` : `/usr/bin/${binding.runtime}`;
 }
 export const nodeAddressCommand = (binding: PcAssociation["binding"]): string => `${nodeRuntime(binding)} exec ${binding.nodeContainerId} /usr/bin/env -i /usr/local/bin/node -e ${shellQuote(`(${addressReader.toString()})()` )}`;
@@ -150,14 +155,16 @@ export async function inspectConnectedComputer(computer: Computer, credential: S
     const execute: SshRun = async (command, settings) => { options.signal?.throwIfAborted(); return run(command, settings); };
     const nameResult = await execute("/bin/hostname", { maximum: 256 });
     const name = nameResult.code === 0 && /^[A-Za-z0-9_.-]{1,128}$/.test(nameResult.stdout.trim()) ? nameResult.stdout.trim() : computer.name;
-    const scan = async (runtime: "docker" | "podman", wrapperId: string | null): Promise<void> => {
+    const scan = async (runtime: PcAssociation["binding"]["runtime"], wrapperId: string | null): Promise<void> => {
       // Native Podman is optional when Docker hosts the Nosana Podman wrapper.
       // Check existence without sudo so an absent optional runtime is not a failure.
       if (runtime === "podman" && !wrapperId && (await execute("/usr/bin/test -x /usr/bin/podman", { maximum: 256 })).code !== 0) return;
-      const base = wrapperId ? `/usr/bin/docker exec ${wrapperId} /usr/bin/podman` : `/usr/bin/${runtime}`;
+      if (runtime === "nosana-host" && (await execute(`/usr/bin/test -S ${agentSocket}`, { maximum: 256 })).code !== 0) return;
+      const label = runtime === "nosana-host" ? "Nosana Host Agent" : runtime === "docker" ? "Docker" : "Podman";
+      const base = runtime === "nosana-host" ? agentPodman : wrapperId ? `/usr/bin/docker exec ${wrapperId} /usr/bin/podman` : `/usr/bin/${runtime}`;
       const command = `${base} ps --no-trunc --format '{{.ID}}\t{{.Image}}\t{{.Names}}'`;
       let listed = await execute(prefix + command, { ...(input === undefined ? {} : { input }), maximum: 512 * 1024 });
-      if (listed.code === 127 && !wrapperId) { exclusions.push(`${name}: ${runtime === "docker" ? "Docker" : "Podman"} command is not available on this computer.`); return; }
+      if (listed.code === 127 && !wrapperId) { exclusions.push(`${name}: ${label} command is not available on this computer.`); return; }
       if (listed.code !== 0 && options.autoSudo && !prefix && !wrapperId) {
         const withoutPassword = await execute(`/usr/bin/sudo -n -- ${command}`, { maximum: 512 * 1024 });
         if (withoutPassword.code === 0) { listed = withoutPassword; prefix = "/usr/bin/sudo -n -- "; used.sudoPassword = ""; }
@@ -171,7 +178,7 @@ export async function inspectConnectedComputer(computer: Computer, credential: S
       }
       if (listed.code !== 0) {
         exclusions.push(wrapperId ? `${name}: Could not read the Nosana Podman container. Check Docker access and that container's service.`
-          : `${name}: ${runtime === "docker" ? "Docker" : "Podman"} access failed${options.autoSudo ? ", including administrator access" : ""}. Check the computer account's permissions.`);
+          : `${name}: ${label} access failed${options.autoSudo ? ", including administrator access" : ""}. Check the computer account's permissions.`);
         return;
       }
       for (const container of inventory(listed.stdout)) {
@@ -186,8 +193,16 @@ export async function inspectConnectedComputer(computer: Computer, credential: S
         associations.push({ address, binding, name, sshFingerprint: computer.fingerprint, verifiedAtMs: now(), privateIp: privateIp(computer.host) ? computer.host : null, gpuUuids });
       }
     };
-    await scan("docker", null); await scan("podman", null);
-    return { associations, exclusions, name, credential: used };
+    await scan("docker", null); await scan("podman", null); await scan("nosana-host", null);
+    // A migration may briefly leave both copies running. Inventory order
+    // cannot decide which container gets permission to read the reward.
+    const seen = new Set<string>(), ambiguous = new Set<string>();
+    for (const { address } of associations) {
+      if (seen.has(address)) ambiguous.add(address);
+      seen.add(address);
+    }
+    if (ambiguous.size) exclusions.push(`${name}: multiple containers reported the same host address. Verify the active installation and repeat setup.`);
+    return { associations: associations.filter(row => !ambiguous.has(row.address)), exclusions, name, credential: used };
 }
 export async function inspectComputer(computer: Computer, credential: SshCredential, now = Date.now,
   options: InspectionOptions = {}): Promise<ComputerInspection> {

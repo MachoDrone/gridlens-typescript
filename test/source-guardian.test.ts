@@ -8,7 +8,7 @@ import { request as httpRequest } from "node:http";
 import { test } from "node:test";
 import { getBase58Decoder } from "@solana/kit";
 import { openOwnerAuthority, verifyOwnerRequest } from "../src/backend/owner-authority.ts";
-import { initializeSourceGuardian, openSourceGuardian, parseGuardianStatus } from "../src/backend/source-guardian.ts";
+import { initializeSourceGuardian, openSourceGuardian, parseGuardianEnrollment, parseGuardianStatus } from "../src/backend/source-guardian.ts";
 import type { GuardianAction, GuardianEnrollment, GuardianExecutor, GuardianRequest } from "../src/backend/source-guardian.ts";
 import { createGuardianTransport } from "../src/backend/guardian-transport.ts";
 import { signPilotTransfer } from "../src/backend/treasury-signing.ts";
@@ -60,6 +60,17 @@ async function fixture(options: { transferConsumed?: boolean; importedClaim?: bo
     close() { guardian.close(); authority.close(); foreign.close(); rmSync(root, { recursive: true, force: true }); },
   };
 }
+
+test("native monitoring bindings cannot become protected financial sources", async () => {
+  const f = await fixture();
+  try {
+    const source = f.sources[0]!;
+    for (const runtime of ["podman", "nosana-host"]) {
+      const binding = { ...source.binding, runtime, wrapperId: null };
+      assert.throws(() => parseGuardianEnrollment({ ...f.enrollment, sources: [{ ...source, binding }] }), /invalid/);
+    }
+  } finally { f.close(); }
+});
 
 test("source guardian rejects a second installation's own authority and unsigned destination substitution", async () => {
   const f = await fixture();

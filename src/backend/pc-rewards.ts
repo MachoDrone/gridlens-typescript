@@ -9,9 +9,9 @@ const CLEAN = ["LD_PRELOAD", "LD_AUDIT", "LD_LIBRARY_PATH", "GLIBC_TUNABLES", "L
   .map(name => ` --env ${name}=`).join("") + " --env LANG=C --env LC_ALL=C";
 export function cleanNodeRuntime(association: PcAssociation): string {
   // Validation also rejects shell syntax in every container identity/runtime.
-  nodeRuntime(association.binding);
+  const runtime = nodeRuntime(association.binding);
   return association.binding.wrapperId ? `/usr/bin/docker exec${CLEAN} ${association.binding.wrapperId} /usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin LANG=C /usr/bin/podman`
-    : `/usr/bin/${association.binding.runtime}`;
+    : runtime;
 }
 const nodeImage = (value: string, repository: string) => new RegExp(`^(?:(?:docker\\.io|registry\\.hub\\.docker\\.com)/)?nosana/${repository}(?::[A-Za-z0-9_.-]+|@sha256:[a-f0-9]{64})?$`).test(value);
 function identityReader(): void {

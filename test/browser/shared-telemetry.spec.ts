@@ -56,6 +56,17 @@ test("installed browser renders verified PC/reward/network cache and requests GP
     await expect.poll(() => detailRequests).toBe(1);
     const details = page.locator(".job-history-source"); await details.locator("summary").click();
     await expect(details).toContainText("Thermal slowdown"); await expect(details).toContainText("does not establish");
+    service.observations.ingest(fleet, { address, binding, rewards: { schema: 1, address, observedAtMs: Date.now(), status: "unavailable" } });
+    await page.reload();
+    const rewards = row.locator('[data-col="rewards"]'), lastRead = new Date(checked).toISOString();
+    await expect(rewards).toHaveClass(/retained/);
+    await expect(rewards).toHaveText(`12 · ${lastRead.slice(5, 10)}`);
+    await expect(rewards).toHaveAccessibleName(`Last known claimable rewards 12.345678 NOS, checked ${lastRead}`);
+    service.observations.ingest(fleet, { address, binding, rewards: { schema: 1, address, observedAtMs: Date.now(), status: "ok", amount: "0.000000" } });
+    await page.reload();
+    await expect(rewards).toHaveText("0");
+    await expect(rewards).not.toHaveClass(/retained/);
+    await expect(rewards).not.toHaveAttribute("aria-label");
     expect(errors).toEqual([]);
   } finally { await page.close(); await closeFleetServer(server, integration); await state.close(); await rm(directory, { recursive: true }); }
 });

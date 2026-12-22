@@ -87,7 +87,7 @@ function normalizeSources(value: unknown, pcId: string): PcAssociation[] {
   const addresses = value.map(source => object(source) ? source.address : undefined);
   if (!addresses.every(isMetadataAddress) || new Set(addresses).size !== addresses.length) throw new GuardianError("invalid");
   const sources = value.map(source => parseAssociation(source, { scopeId: "guardian", rosterRevision: "pin", addresses }));
-  if (sources.some(source => source.binding.pcId !== pcId || source.binding.runtime === "podman" && !source.binding.wrapperId)) throw new GuardianError("invalid");
+  if (sources.some(source => source.binding.pcId !== pcId || source.binding.runtime !== "docker" && !source.binding.wrapperId)) throw new GuardianError("invalid");
   return sources;
 }
 export function parseGuardianEnrollment(value: unknown): GuardianEnrollment {

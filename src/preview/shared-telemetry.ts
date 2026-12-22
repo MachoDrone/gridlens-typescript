@@ -196,13 +196,17 @@ export function createSharedTelemetry(changed: () => void, now = Date.now, showI
       const reward = rewardView(observation, now);
       const value = key === "pc" ? association?.name ?? "—" : key === "ip" ? formatIPDisplay({ internal: network.privateIp, global: network.publicIp }, ipMode).text
         : reward.amount ? ((BigInt(reward.amount.replace(".", "")) + 500_000n) / 1_000_000n).toLocaleString() : "—";
-      if (cell.textContent !== value) cell.textContent = value;
+      const savedAt = key === "rewards" && reward.amount && reward.observedAtMs && (failed || !reward.current)
+        ? new Date(reward.observedAtMs).toISOString() : null;
+      const display = savedAt ? `${value} · ${savedAt.slice(5, 10)}` : value;
+      if (cell.textContent !== display) cell.textContent = display;
       const unknown = key === "ip" ? ipMode === "public-full" || ipMode === "ext" ? network.publicIp === null
         : ipMode === "private-full" || ipMode === "int" ? network.privateIp === null : network.publicIp === null && network.privateIp === null
         : value === "—";
       cell.className = unknown ? "unknown" : failed || key === "rewards" && !reward.current || key === "ip" && (network.privateRetained || network.publicRetained) ? "retained" : "";
       cell.removeAttribute("title"); cell.removeAttribute("aria-label");
-      if (key === "rewards" && reward.amount) { cell.style.color = "#0f5c2b"; cell.style.fontWeight = "400"; }
+      if (savedAt) cell.setAttribute("aria-label", `Last known claimable rewards ${reward.amount} NOS, checked ${savedAt}`);
+      if (key === "rewards" && reward.amount && !savedAt) { cell.style.color = "#0f5c2b"; cell.style.fontWeight = "400"; }
       else cell.style.removeProperty("color");
       if (key === "pc" || key === "ip") {
         const description = key === "pc" ? `Computer: ${value}`

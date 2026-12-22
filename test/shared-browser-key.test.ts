@@ -102,7 +102,7 @@ test("SSH key passphrases are never used as sudo passwords", async () => {
     const run: SshRun = async (command, options) => {
       calls.push({ command, ...(options?.input === undefined ? {} : { input: options.input }) });
       if (command === "/bin/hostname") return { code: 0, stdout: "fixture-pc\n" };
-      if (command === "/usr/bin/test -x /usr/bin/podman") return { code: 1, stdout: "" };
+      if (command === "/usr/bin/test -x /usr/bin/podman" || command === "/usr/bin/test -S /run/nosana/podman/podman.sock") return { code: 1, stdout: "" };
       if (command.startsWith("/usr/bin/docker ps ") || command.startsWith("/usr/bin/sudo -n -- ")) return { code: 1, stdout: "" };
       assert.ok(administrator !== undefined); assert.equal(options?.input, administrator + "\n");
       if (command.includes("docker ps ")) return { code: 0, stdout: `${"b".repeat(64)}\tnosana/nosana-node:fixture\tfixture-node\n` };

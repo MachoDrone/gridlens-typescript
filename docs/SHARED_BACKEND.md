@@ -152,7 +152,19 @@ substituted as measured PC egress. The independent IP lane and node lanes retain
 the existing four-connection ceiling. Known provider waits persist before delivery.
 
 Rewards require the separately approved exact node binding and fixed in-container
-GET. The TypeScript helper verifies the running node image/public identity before
+GET. A gray balance includes the UTC month and day of its last successful read.
+When an upgrade replaces the node container, open **Manage computers** with
+owner access, select the affected computers and use the saved sign-ins with
+rewards monitoring enabled. Check the results for the expected hosts. Only
+fresh reads count as current. Approval of monitoring leaves financial pins intact.
+
+On computers running Nosana Host Agent, setup checks its dedicated Podman
+socket using the bundled client, independently of the system Podman inventory.
+If the same address appears in multiple containers on a PC, setup excludes
+that address until the ambiguity is resolved. Native Host Agent nodes support
+monitoring only. They cannot be enrolled as protected financial sources.
+
+The reader uses a fixed GET. The TypeScript helper verifies the running node image/public identity before
 using its identity inside that container. Only the normalized numeric result,
 public address, timestamp and bounded status leave it. No key or authorization
 header reaches GridLens, no wallet material is persisted, and this reader has no claim or

@@ -5,7 +5,7 @@ export const MAX_GPU_SAMPLES = 6000;
 export const GPU_UUID = /^GPU-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 export const REWARD_AMOUNT = /^(?:0|[1-9][0-9]{0,12})\.[0-9]{6}$/;
 export const GPU_REASON_LABELS = ["Thermal slowdown", "Hardware thermal protection", "Power limiting", "Power braking"] as const;
-export interface NodeBinding { pcId: string; runtime: "docker" | "podman"; wrapperId: string | null; nodeContainerId: string }
+export interface NodeBinding { pcId: string; runtime: "docker" | "podman" | "nosana-host"; wrapperId: string | null; nodeContainerId: string }
 export interface RewardObservation { schema: 1; address: string; observedAtMs: number; status: "ok" | "authentication-failed" | "rate-limited" | "identity-mismatch" | "unavailable"; amount?: string; retryAfterSeconds?: number }
 export type GpuSample = [number, number, number, number, number | null, number | null, number | null, number | null];
 export interface NodeGpuObservation {
@@ -103,7 +103,7 @@ export function parseBinding(value: unknown): NodeBinding {
   const input = object(value, ["pcId", "runtime", "wrapperId", "nodeContainerId"]);
   const id = (v: unknown): v is string => typeof v === "string" && /^[a-f0-9]{64}$/.test(v);
   if (!id(input.pcId) || !id(input.nodeContainerId) || !(input.wrapperId === null || id(input.wrapperId))
-    || !(input.runtime === "docker" || input.runtime === "podman") || input.wrapperId !== null && input.runtime !== "podman") throw new Error("Invalid node binding.");
+    || !(input.runtime === "docker" || input.runtime === "podman" || input.runtime === "nosana-host") || input.wrapperId !== null && input.runtime !== "podman") throw new Error("Invalid node binding.");
   return input as unknown as NodeBinding;
 }
 export const sameBinding = (a: NodeBinding, b: NodeBinding): boolean => a.pcId === b.pcId && a.runtime === b.runtime && a.wrapperId === b.wrapperId && a.nodeContainerId === b.nodeContainerId;
