@@ -73,6 +73,19 @@ test("Docker classic save compatibility JSON is verified without changing the pr
   const last = { ...legacy, parent: digest(Buffer.from("generated parent")), container: digest(Buffer.from("generated build container")),
     config: primaryConfig.config, architecture: "amd64" };
   assert.deepEqual(archiveImageIdentity(packed(json(last)), expected), { imageId: f.rootId, configImageId: f.configId });
+  // Observed in a real 29.7.2 classic export. Require the whole set, exact
+  // types and values, and all settings from the independent primary config.
+  const expanded: Record<string, unknown> = { ...last.config, Volumes: null, Image: "", StdinOnce: false, OpenStdin: false, Tty: false,
+    AttachStderr: false, AttachStdout: false, AttachStdin: false, Domainname: "", Hostname: "" };
+  const saved = (config: unknown) => archiveImageIdentity(packed(json({ ...last, config })), expected);
+  assert.deepEqual(saved(expanded), { imageId: f.rootId, configImageId: f.configId });
+  for (const field of ["Volumes", "Image", "Hostname", "Domainname", "StdinOnce", "OpenStdin", "Tty", "AttachStderr", "AttachStdout", "AttachStdin"]) {
+    assert.throws(() => saved({ ...expanded, [field]: typeof expanded[field] === "string" ? "changed" : true }));
+    const incomplete = { ...expanded }; delete incomplete[field];
+    assert.throws(() => saved(incomplete));
+  }
+  for (const change of [{ Tty: 0 }, { Volumes: {} }, { Image: null }, { Cmd: ["changed"] }, { Labels: {} }, { extra: false }])
+    assert.throws(() => saved({ ...expanded, ...change }));
   for (const patch of [{ id: "invalid" }, { parent: "invalid" }, { created: "invalid" }, { container_config: null }, { os: "windows" },
     { architecture: "arm64" }, { config: { Labels: { changed: true } } }, { schemaVersion: 2 }, { unknown: true }]) {
     assert.throws(() => archiveImageIdentity(packed(json({ ...legacy, ...patch })), expected));

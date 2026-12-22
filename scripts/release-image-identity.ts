@@ -14,6 +14,17 @@ const rawLayerTypes = new Set(["application/vnd.oci.image.layer.v1.tar", "applic
 const gzipLayerTypes = new Set(["application/vnd.oci.image.layer.v1.tar+gzip", "application/vnd.oci.image.layer.nondistributable.v1.tar+gzip",
   "application/vnd.docker.image.rootfs.diff.tar.gzip", "application/vnd.docker.image.rootfs.foreign.diff.tar.gzip"]);
 
+// Docker 29.7 classic save serializes the legacy config with ten explicit
+// zero values that the OCI config can omit. Match the complete observed shape.
+// Never drop legacy fields or override anything present in the verified config.
+function matchesLegacyConfig(legacy: unknown, config: Record<string, unknown>): boolean {
+  if (isDeepStrictEqual(legacy, config)) return true;
+  const defaults = { Hostname: "", Domainname: "", AttachStdin: false, AttachStdout: false, AttachStderr: false,
+    Tty: false, OpenStdin: false, StdinOnce: false, Image: "", Volumes: null };
+  return Object.keys(defaults).every(key => !Object.hasOwn(config, key))
+    && isDeepStrictEqual(legacy, { ...config, ...defaults });
+}
+
 /** Read metadata in place; never extract paths or execute anything from an archive. */
 export function archiveImageIdentity(input: Uint8Array, expected: { imageId: string; version: string; platform: ModernRelease["platform"]; imageTag: string }, maximumExpandedLayerBytes = 1024 ** 3): { imageId: string; configImageId: string } {
   if (!hashId(expected.imageId) || input.byteLength < 1024 || input.byteLength > 1024 ** 3
@@ -114,7 +125,7 @@ export function archiveImageIdentity(input: Uint8Array, expected: { imageId: str
           || !object(legacy.container_config) || legacy.os !== "linux"
           || legacy.container !== undefined && !legacyId(legacy.container)
           || legacy.architecture !== undefined && legacy.architecture !== settings.architecture
-          || legacy.config !== undefined && !isDeepStrictEqual(legacy.config, settings.config)) fail();
+          || legacy.config !== undefined && !matchesLegacyConfig(legacy.config, settings.config)) fail();
       }
     }
   }
